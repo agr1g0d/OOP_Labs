@@ -75,12 +75,17 @@ void write_file(const fs::path& path, const std::string& contents)
 
 void check_same_matrix(const ds::Matrix& left, const ds::Matrix& right)
 {
-    check(left.n_rows == right.n_rows, "matrix row count changed after reading");
-    check(left.n_cols == right.n_cols, "matrix column count changed after reading");
-    check(left.cols == right.cols, "matrix column names changed after reading");
-    check(left.data.size() == right.data.size(), "matrix data size changed after reading");
-    for (std::size_t i = 0; i < left.data.size(); ++i)
-        check(std::memcmp(&left.data[i], &right.data[i], sizeof(double)) == 0,
+    check(left.get_rows() == right.get_rows(), "matrix row count changed after reading");
+    check(left.get_cols() == right.get_cols(), "matrix column count changed after reading");
+    check(left.get_features().size() == right.get_features().size(),
+          "matrix column names changed after reading");
+    for (std::size_t i = 0; i < left.get_features().size(); ++i)
+        check(left.get_features()[i] == right.get_features()[i],
+              "matrix column names changed after reading");
+    check(left.get_data().size() == right.get_data().size(),
+          "matrix data size changed after reading");
+    for (std::size_t i = 0; i < left.get_data().size(); ++i)
+        check(std::memcmp(&left.get_data()[i], &right.get_data()[i], sizeof(double)) == 0,
               "matrix value changed after reading");
 }
 
@@ -90,7 +95,7 @@ void test_invalid_paths(const fs::path& csv_path)
         [] { ds::Dataset dataset("/path/that/does/not/exist.csv"); },
         "missing CSV must be rejected");
     check_throws<std::runtime_error>(
-        [] { ds::load_binary_matrix("/path/that/does/not/exist.bin"); },
+        [] { ds::Matrix matrix("/path/that/does/not/exist.bin"); },
         "missing binary file must be rejected");
 
     TemporaryFile empty(".csv");
@@ -141,7 +146,7 @@ void test_invalid_paths(const fs::path& csv_path)
     TemporaryFile truncated(".bin");
     write_file(truncated.get(), "short");
     check_throws<std::runtime_error>(
-        [&] { (void)ds::load_binary_matrix(truncated.get()); },
+        [&] { ds::Matrix matrix(truncated.get()); },
         "truncated binary file must be rejected");
 }
 
@@ -152,15 +157,16 @@ void test_binary_round_trip(const fs::path& csv_path)
     TemporaryFile binary(".bin");
     dataset.save_binary_matrix(binary.get());
 
-    const ds::Matrix first = ds::load_binary_matrix(binary.get());
-    const ds::Matrix second = ds::load_binary_matrix(binary.get());
+    const ds::Matrix first(binary.get());
+    const ds::Matrix second(binary.get());
 
-    check(first.n_rows == 704, "unexpected number of dataset rows");
-    check(first.n_cols > 0, "encoded matrix must have columns");
-    check(first.cols.size() == first.n_cols, "matrix names do not match column count");
-    check(first.data.size() == first.n_rows * first.n_cols,
+    check(first.get_rows() == 704, "unexpected number of dataset rows");
+    check(first.get_cols() > 0, "encoded matrix must have columns");
+    check(first.get_features().size() == first.get_cols(),
+          "matrix names do not match column count");
+    check(first.get_data().size() == first.get_rows() * first.get_cols(),
           "matrix data does not match its dimensions");
-    for (const auto& value : first.data)
+    for (const auto& value : first.get_data())
         check(std::isfinite(value), "matrix contains a non-finite value");
     check_same_matrix(first, second);
 }

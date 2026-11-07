@@ -53,7 +53,15 @@ ds::Matrix make_matrix(std::size_t rows, std::size_t cols,
                        std::vector<double> data)
 {
     check(data.size() == rows * cols, "invalid test matrix data");
-    return {rows, cols, std::vector<std::string>(cols), std::move(data)};
+    std::vector<ds::EncodedColumn> encoded_data(cols);
+    for (std::size_t j = 0; j < cols; ++j)
+    {
+        encoded_data[j].name = "feature_" + std::to_string(j);
+        encoded_data[j].values.resize(rows);
+        for (std::size_t i = 0; i < rows; ++i)
+            encoded_data[j].values[i] = data[i * cols + j];
+    }
+    return {std::move(encoded_data), rows};
 }
 
 struct Split
@@ -70,14 +78,14 @@ Split naive_best_split(const ds::Matrix& features,
 {
     Split best{0, 0.0, -1.0};
     bool found = false;
-    for (std::size_t j = 0; j < features.n_cols; ++j)
+    for (std::size_t j = 0; j < features.get_cols(); ++j)
     {
-        for (std::size_t candidate = 0; candidate < features.n_rows; ++candidate)
+        for (std::size_t candidate = 0; candidate < features.get_rows(); ++candidate)
         {
             const double threshold = features[candidate][j];
             std::vector<std::size_t> left;
             std::vector<std::size_t> right;
-            for (std::size_t i = 0; i < features.n_rows; ++i)
+            for (std::size_t i = 0; i < features.get_rows(); ++i)
             {
                 if (features[i][j] <= threshold)
                     left.push_back(i);
@@ -133,7 +141,7 @@ double split_score(const ds::Matrix& features,
 {
     std::vector<std::size_t> left;
     std::vector<std::size_t> right;
-    for (std::size_t i = 0; i < features.n_rows; ++i)
+    for (std::size_t i = 0; i < features.get_rows(); ++i)
         (features[i][feature] <= threshold ? left : right).push_back(i);
     if (left.empty() || right.empty())
         return -1.0;
@@ -311,7 +319,7 @@ void test_training_time_on_dataset()
     for (const auto& value : categories)
         target.push_back(category_codes.at(value.value()));
     const ds::Matrix features =
-        ds::build_matrix(dataset.transform(), target.size());
+        ds::Matrix(dataset.transform(), target.size());
     constexpr std::size_t min_samples_leaf = 10;
     constexpr std::size_t repetitions = 3;
 
@@ -344,7 +352,7 @@ void test_training_time_on_dataset()
     const double fast_average_ms = fast_total_ms / repetitions;
     const double naive_average_ms = naive_total_ms / repetitions;
     std::cout << "Decision stump timing on source dataset ("
-              << features.n_rows << " rows, " << features.n_cols << " features):\n"
+              << features.get_rows() << " rows, " << features.get_cols() << " features):\n"
               << "  fast:  " << fast_average_ms << " ms\n"
               << "  naive: " << naive_average_ms << " ms\n"
               << "  speedup: " << naive_average_ms / fast_average_ms << "x\n";

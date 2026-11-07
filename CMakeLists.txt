@@ -5,6 +5,7 @@ project(OOPLabs LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 file(GLOB LAB_DIRECTORIES CONFIGURE_DEPENDS
     RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -43,10 +44,12 @@ add_executable(dataset_tests
     tests/dataset_tests.cpp
     Lab1/src/dataset.cpp
     Lab1/src/matrix.cpp
+    Lab3/src/slice.cpp
 )
 target_include_directories(dataset_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab1/headers"
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab2/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab3/headers"
 )
 
 add_test(
@@ -54,31 +57,17 @@ add_test(
     COMMAND dataset_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/Autism-Adult-Data.csv"
 )
 
-add_executable(knn_tests
-    tests/knn_tests.cpp
-    Lab1/src/matrix.cpp
-    Lab2/src/distance.cpp
-    Lab2/src/model.cpp
-)
-target_include_directories(knn_tests PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/Lab1/headers"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Lab2/headers"
-)
-
-add_test(
-    NAME knn_tests
-    COMMAND knn_tests
-)
-
 add_executable(decision_stump_tests
     tests/decision_stump_tests.cpp
     Lab1/src/dataset.cpp
     Lab1/src/matrix.cpp
     Lab2/src/model.cpp
+    Lab3/src/slice.cpp
 )
 target_include_directories(decision_stump_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab1/headers"
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab2/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab3/headers"
 )
 target_compile_definitions(decision_stump_tests PRIVATE
     DATASET_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/Autism-Adult-Data.csv"

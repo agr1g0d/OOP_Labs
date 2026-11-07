@@ -43,5 +43,21 @@ struct invalid_target : std::invalid_argument
     using std::invalid_argument::invalid_argument;
 };
 
-    
+struct invalid_axis_access : std::logic_error
+{
+    using std::logic_error::logic_error;
+};
+
+struct invalid_slice_usage : std::logic_error
+{
+    using std::logic_error::logic_error;
+};
+
+struct out_of_slice : std::out_of_range
+{
+    using std::out_of_range::out_of_range;
+};
+
 }
+
+    

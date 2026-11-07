@@ -8,202 +8,6 @@
 namespace model
 {
 
-Knn::Knn(std::size_t k, IDistance& dist, 
-        WeightingType weighting
-    ) :  k(k), dist(dist), weighting(weighting) 
-{
-    if (k < 1) throw exc::invalid_k("k is less than 1.");
-}
-
-void Knn::fit(
-        const ds::Matrix& features,
-        std::span<const double> target
-    )
-{
-    // todo: прочитать про расрутку стека
-    if (features.n_rows == 0)
-        throw exc::invalid_train_sample("Train sample is empty.");
-    if (k > features.n_rows)
-        throw exc::invalid_k("k is greater than train sample.");
-    if (features.n_rows  != target.size()) 
-        throw exc::invalid_target("Target column is greater/less than features.");
-
-    train_features = features;
-    if (!train_target.empty())
-        train_target.clear();
-    train_target.reserve(target.size());
-    for (const auto& t : target)
-        train_target.emplace_back(t);
-}
-
-auto max_disance = [](
-            const std::pair<double, std::size_t>& left,
-            const std::pair<double, std::size_t>& right
-) {
-    if (left.first == right.first)
-        return left.second < right.second;
-    return (left.first < right.first); 
-};
-
-std::vector<double> KnnRegressor::predict(
-        const ds::Matrix& features
-    ) const
-{
-    if (train_target.empty())
-        throw exc::predict_before_fit("predict method was called before fit.");
-    if (features.n_cols != train_features.n_cols)
-        throw exc::invalid_prediction_sample("prediction sample is incompitable with train sample.");
-
-    std::vector<double> answers;
-    answers.reserve(features.n_rows);
-    for (std::size_t i = 0; i < features.n_rows; ++i)
-    {
-        std::priority_queue
-        <
-            std::pair<double, std::size_t>,
-            std::vector<std::pair<double, std::size_t>>,
-            decltype(max_disance)
-        > neighbours;
-
-        std::span<const double> row = features[i];
-
-        for (std::size_t j = 0; j < train_features.n_rows; ++j)
-        {
-            std::span<const double> train_row = train_features[j];
-            double distance = dist.compute(row, train_row);
-            if (neighbours.size() != k)
-                neighbours.push(std::make_pair(distance, j));
-            else if (distance < neighbours.top().first)
-            {
-                neighbours.pop();
-                neighbours.push(std::make_pair(distance, j));
-            }
-        }
-
-        double result = 0;
-        switch(weighting)
-        {
-            case WeightingType::equal:
-                for (std::size_t j = 0; neighbours.size(); ++j)
-                {
-                    auto [_, ind] = neighbours.top();
-                    neighbours.pop();
-                    result += train_target[ind];
-                }
-                result /= k;
-                break;
-            case WeightingType::reverse: {
-                double w = 0;
-                bool coincidence = 0;
-                for (std::size_t j = 0; neighbours.size(); ++j)
-                {
-                    auto [d, ind] = neighbours.top();
-                    if (d)
-                    {
-                        result += train_target[ind] / d;
-                        w += 1/d;
-                    }
-                    else
-                    {
-                        result = train_target[ind];
-                        coincidence = 1;
-                        break;
-                    }
-                    neighbours.pop();
-                }
-                if(!coincidence) result /= w;
-                break;
-            } default:
-                throw std::invalid_argument("unsupported weighting type.");
-        }
-        answers.push_back(result);
-    }
-
-    return answers;
-}
-
-std::vector<double> KnnClassifier::predict(
-        const ds::Matrix& features
-    ) const
-{
-    if (train_target.empty())
-        throw exc::predict_before_fit("predict method was called before fit.");
-    if (features.n_cols != train_features.n_cols)
-        throw exc::invalid_prediction_sample("prediction sample is incompitable with train sample.");
-
-    std::vector<double> answers;
-    answers.reserve(features.n_rows);
-    for (std::size_t i = 0; i < features.n_rows; ++i)
-    {
-        std::priority_queue
-        <
-            std::pair<double, std::size_t>,
-            std::vector<std::pair<double, std::size_t>>,
-            decltype(max_disance)
-        > neighbours;
-
-        std::span<const double> row = features[i];
-
-        for (std::size_t j = 0; j < train_features.n_rows; ++j)
-        {
-            std::span<const double> train_row = train_features[j];
-            double distance = dist.compute(row, train_row);
-            if (neighbours.size() != k)
-                neighbours.push(std::make_pair(distance, j));
-            else if (distance < neighbours.top().first)
-            {
-                neighbours.pop();
-                neighbours.push(std::make_pair(distance, j));
-            }
-        }
-
-        std::unordered_map<double, double> voting; // category-votes
-        double winner;
-        switch(weighting)
-        {
-            case WeightingType::equal:
-                for (std::size_t j = 0; neighbours.size(); ++j)
-                {
-                    auto [_, ind] = neighbours.top();
-                    voting[train_target[ind]] += 1;
-                    neighbours.pop();
-                }
-                break;
-            case WeightingType::reverse: {
-                bool coincidence = 0;
-                for (std::size_t j = 0; neighbours.size(); ++j)
-                {
-                    auto [d, ind] = neighbours.top();
-                    if (d == 0.0)
-                    {
-                        if (!coincidence)
-                        {
-                            voting.clear();
-                            coincidence = 1;
-                        }
-                        voting[train_target[ind]] += 1;
-                    } else if (!coincidence)
-                        voting[train_target[ind]] += (1 / d);
-                    neighbours.pop();
-                }
-                break;
-            } default:
-                throw std::invalid_argument("unsupported weighting type.");
-        }
-        if (voting.empty()) throw std::runtime_error("voting system is broken.");
-        winner = voting.begin()->first;
-        for (auto [cat, vote] : voting)
-            if (vote > voting[winner])
-                winner = cat;
-        for (auto [cat, vote] : voting)  // if some cat has save votes we choose the one with the least cat code
-            if (vote == voting[winner] && cat < winner)
-                winner = cat;
-        answers.push_back(winner);
-    }
-
-    return answers;
-}
-
 Agregates::Agregates(std::span<const double> target) 
     : target(target)
 {
@@ -284,11 +88,11 @@ DecisionStump::DecisionStump(SplitCriterion criterion,
 void DecisionStump::fit(const ds::Matrix& features,
         std::span<const double> target)
 {
-    if (features.n_rows == 0)
+    if (features.get_rows() == 0)
         throw exc::invalid_train_sample("Train sample is empty.");
-    if (features.n_rows == 1)
+    if (features.get_rows() == 1)
         throw exc::invalid_train_sample("Train sample has only one object. Split is impossible.");
-    if (features.n_rows  != target.size()) 
+    if (features.get_rows()  != target.size()) 
         throw exc::invalid_target("Target column is greater/less than features.");
     if (min_samples_leaf > target.size() / 2)
         throw exc::invalid_min_samples_leaf("Train sample split is impossible.");
@@ -315,11 +119,11 @@ void DecisionStump::fit(const ds::Matrix& features,
     double best_score = -1.0;
 
     std::vector<size_t> order; 
-    order.reserve(train_features.n_rows);
-    for (std::size_t i = 0; i < train_features.n_rows; ++i) 
+    order.reserve(train_features.get_rows());
+    for (std::size_t i = 0; i < train_features.get_rows(); ++i) 
         order.push_back(i);
 
-    for (std::size_t j = 0; j < train_features.n_cols; ++j)
+    for (std::size_t j = 0; j < train_features.get_cols(); ++j)
     {
         std::sort(order.begin(), order.end(),
         [this, j](std::size_t l, std::size_t r)
@@ -328,7 +132,7 @@ void DecisionStump::fit(const ds::Matrix& features,
                 this->train_features[l][j] < this->train_features[r][j];
         });
         agr->reset();
-        for (std::size_t p = 0; p < train_features.n_rows-1; ++p)
+        for (std::size_t p = 0; p < train_features.get_rows()-1; ++p)
         {
             std::size_t i = order[p];
             agr->move(i);
@@ -421,13 +225,13 @@ std::vector<double> DecisionStump::predict(
 {
     if (train_target.empty())
         throw exc::predict_before_fit("Predict method was called before fit.");
-    if (features.n_cols != train_features.n_cols)
+    if (features.get_cols() != train_features.get_cols())
         throw exc::invalid_prediction_sample("Prediction sample is incompitable with train sample.");
 
     std::vector<double> result;
-    result.reserve(features.n_rows);
+    result.reserve(features.get_rows());
 
-    for (std::size_t i = 0; i < features.n_rows; ++i)
+    for (std::size_t i = 0; i < features.get_rows(); ++i)
         if (features[i][best_j] <= best_t)    
             result.push_back(left_prediction);
         else

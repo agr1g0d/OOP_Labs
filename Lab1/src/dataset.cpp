@@ -414,22 +414,22 @@ std::vector<EncodedColumn> Dataset::transform()
 void Dataset::save_binary_matrix(const std::string& path)
 {
     
-    Matrix m = build_matrix(transform(), records);
+    Matrix m(transform(), records);
 
     std::ofstream out(path, std::ios::out | std::ios::binary | std::ios::trunc);
     if (!out) throw std::runtime_error("Output file not found.");
 
-    std::size_t rows = m.n_rows, cols = m.n_cols;
+    std::size_t rows = m.get_rows(), cols = m.get_cols();
     out.write(reinterpret_cast<const char*>(&rows), sizeof(std::size_t));               //rows
     out.write(reinterpret_cast<const char*>(&cols), sizeof(std::size_t));               //cols
-    for(auto& name : m.cols)
+    for(auto& name : m.get_features())
     {
         std::size_t len = name.length();
         out.write(reinterpret_cast<const char*>(&len), sizeof(std::size_t));            //column name length
         out.write(name.data(), len);                                                    //column name
     }
-    out.write(reinterpret_cast<const char*>(m.data.data()),                             //data
-        m.data.size() * sizeof(double));
+    out.write(reinterpret_cast<const char*>(m.get_data().data()),                             //data
+        m.get_data().size() * sizeof(double));
     if (out.fail()) throw std::runtime_error("binary output error.");
 }
 
