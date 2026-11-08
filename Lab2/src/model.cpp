@@ -75,95 +75,119 @@ double AgregatesGini::score() const
     return A_L/m_L + A_R/m_R;
 }
 
-DecisionStump::DecisionStump(SplitCriterion criterion, 
-        std::size_t min_samples_leaf)
-    : criterion(criterion), min_samples_leaf(min_samples_leaf)
-    {
-        if (min_samples_leaf < 1)
-            throw exc::invalid_min_samples_leaf(
-                "Sample leaf cant be less than one."
-            );
-    }
-
-void DecisionStump::fit(const ds::Matrix& features,
-        std::span<const double> target)
+std::optional<Split> SplitFinder::find_best(
+        const ds::Matrix& X,
+        std::span<const double> y,
+        std::span<const std::size_t> object_ids,
+        std::span<const std::size_t> feature_ids,
+        SplitCriterion criterion,
+        std::size_t min_samples_leaf
+    ) const noexcept
 {
-    if (features.get_rows() == 0)
-        throw exc::invalid_train_sample("Train sample is empty.");
-    if (features.get_rows() == 1)
-        throw exc::invalid_train_sample("Train sample has only one object. Split is impossible.");
-    if (features.get_rows()  != target.size()) 
-        throw exc::invalid_target("Target column is greater/less than features.");
-    if (min_samples_leaf > target.size() / 2)
-        throw exc::invalid_min_samples_leaf("Train sample split is impossible.");
-    train_features = features;
-    if (!train_target.empty())
-        train_target.clear();
-    train_target.reserve(target.size());
-    for (const auto& t : target)
-        train_target.emplace_back(t);
+    if (min_samples_leaf > y.size() / 2
+            || object_ids.size() < 2)
+        return std::nullopt;
 
     std::unique_ptr<Agregates> agr;
     switch (criterion)
     {
         case SplitCriterion::Variance:
-            agr = std::make_unique<AgregatesVariance>(train_target);
+            agr = std::make_unique<AgregatesVariance>(y);
             break;
         case SplitCriterion::Gini: 
-            agr = std::make_unique<AgregatesGini>(train_target);
+            agr = std::make_unique<AgregatesGini>(y);
             break;
         default: throw
             std::invalid_argument("unsupported split criterion.");
     }
+    Split split = {0, 0.0, -1.0};
 
-    double best_score = -1.0;
+    std::vector<size_t> order(object_ids.begin(), object_ids.end()); 
 
-    std::vector<size_t> order; 
-    order.reserve(train_features.get_rows());
-    for (std::size_t i = 0; i < train_features.get_rows(); ++i) 
-        order.push_back(i);
-
-    for (std::size_t j = 0; j < train_features.get_cols(); ++j)
+    for (std::size_t j = 0; j < X.cols(); ++j)
     {
         std::sort(order.begin(), order.end(),
-        [this, j](std::size_t l, std::size_t r)
+        [&X, j](std::size_t l, std::size_t r)
         {
             return 
-                this->train_features[l][j] < this->train_features[r][j];
+                X(l,j) < X(r,j);
         });
         agr->reset();
-        for (std::size_t p = 0; p < train_features.get_rows()-1; ++p)
+        for (std::size_t p = 0; p < order.size() - 1; ++p)
         {
             std::size_t i = order[p];
             agr->move(i);
-            if (train_features[order[p]][j] 
-                    == train_features[order[p+1]][j])
+            if (X(order[p],j)
+                    == X(order[p+1],j))
                 continue;
             if (agr->m_L < min_samples_leaf )
                 continue;
             if ((agr->m - agr->m_L) < min_samples_leaf)
                 break;
             double score = agr->score();
-            if (score > best_score)
+            if (score > split.score)
             {
-                best_score = score;
-                best_j = j;
-                best_t = std::midpoint(
-                    train_features[order[p]][j],
-                    train_features[order[p+1]][j]
+                split.score = score;
+                split.feature = j;
+                split.threshold = std::midpoint(
+                    X(order[p],j),
+                    X(order[p+1],j)
                 );
             } // if scores are equal we choose the one with the least j
         }
     }
-    if (best_score == -1.0)
-        throw exc::invalid_train_sample("All features have constant value.");
+    if (split.score == -1.0)
+        return std::nullopt; 
 
-    std::sort(order.begin(), order.end(),
+    return split;
+}
+
+DecisionStump::DecisionStump(SplitCriterion criterion, 
+        std::size_t min_samples_leaf)
+    : criterion(criterion), min_samples_leaf(min_samples_leaf)
+    {
+        if (min_samples_leaf < 1)
+            throw exc::split_error(
+                "Sample leaf cant be less than one."
+            );
+    }
+
+void DecisionStump::fit(const ds::Matrix& X,
+        std::span<const double> y)
+{
+    if (X.rows() == 0)
+        throw exc::invalid_train_sample("Train sample is empty.");
+    if (X.rows() == 1)
+        throw exc::invalid_train_sample("Train sample has only one object. Split is impossible.");
+    if (X.rows()  != y.size()) 
+        throw exc::invalid_target("Target column is greater/less than features.");
+    
+    train_X = X;
+    if (!train_y.empty())
+        train_y.clear();
+    train_y.reserve(y.size());
+    for (const auto& t : y)
+        train_y.emplace_back(t);
+
+    std::vector<std::size_t> obj_ids(train_X.rows()); 
+    std::vector<std::size_t> feat_ids(train_X.cols());
+    std::iota(obj_ids.begin(), obj_ids.end(), 0);
+    std::iota(feat_ids.begin(), feat_ids.end(), 0);
+
+    SplitFinder finder;
+    std::optional<Split> split_attempt = 
+        finder.find_best(train_X, train_y, obj_ids, feat_ids, 
+                criterion, min_samples_leaf);
+    if (!split_attempt.has_value())
+        throw exc::split_error("Cannot split train sample.");
+    split = split_attempt.value();
+
+    std::sort(obj_ids.begin(), obj_ids.end(),
     [this](std::size_t l, std::size_t r)
     {
         return 
-            this->train_features[l][this->best_j] 
-            < this->train_features[r][this->best_j];
+            this->train_X(l, split.feature)
+            < this->train_X(r, split.feature);
     });
     left_prediction = right_prediction = 0;
 
@@ -172,12 +196,13 @@ void DecisionStump::fit(const ds::Matrix& features,
         case SplitCriterion::Variance:
         {
             std::size_t p = 0;
-            for (;train_features[order[p]][best_j] <= best_t; ++p)
-                left_prediction += train_target[order[p]];
+            for (;train_X(obj_ids[p], split.feature) 
+                    <= split.threshold; ++p)
+                left_prediction += train_y[obj_ids[p]];
             left_prediction /= p;
             std::size_t q = p;
-            for (;q != order.size(); ++q)
-                right_prediction += train_target[order[q]];
+            for (;q != obj_ids.size(); ++q)
+                right_prediction += train_y[obj_ids[q]];
             right_prediction /= (q-p);
 
             break;
@@ -186,9 +211,10 @@ void DecisionStump::fit(const ds::Matrix& features,
         {
             std::unordered_map<double, std::size_t> voting;
             std::size_t p = 0;
-            for (;train_features[order[p]][best_j] <= best_t; ++p)
+            for (;train_X(obj_ids[p], split.feature) 
+                    <= split.threshold; ++p)
             {
-                double c = train_target[order[p]];
+                double c = train_y[obj_ids[p]];
                 ++voting[c];
             }
             left_prediction = voting.begin()->first;
@@ -200,9 +226,9 @@ void DecisionStump::fit(const ds::Matrix& features,
                     left_prediction = c;
             voting.clear();
             std::size_t q = p;
-            for (;q != order.size(); ++q)
+            for (;q != obj_ids.size(); ++q)
             {
-                double c = train_target[order[q]];
+                double c = train_y[obj_ids[q]];
                 ++voting[c];
             }
             right_prediction = voting.begin()->first;
@@ -220,19 +246,19 @@ void DecisionStump::fit(const ds::Matrix& features,
 }
 
 std::vector<double> DecisionStump::predict(
-        const ds::Matrix& features
+        const ds::Matrix& X
     ) const
 {
-    if (train_target.empty())
+    if (train_y.empty())
         throw exc::predict_before_fit("Predict method was called before fit.");
-    if (features.get_cols() != train_features.get_cols())
+    if (X.cols() != train_X.cols())
         throw exc::invalid_prediction_sample("Prediction sample is incompitable with train sample.");
 
     std::vector<double> result;
-    result.reserve(features.get_rows());
+    result.reserve(X.rows());
 
-    for (std::size_t i = 0; i < features.get_rows(); ++i)
-        if (features[i][best_j] <= best_t)    
+    for (std::size_t i = 0; i < X.rows(); ++i)
+        if (X[i][split.feature] <= split.threshold)    
             result.push_back(left_prediction);
         else
             result.push_back(right_prediction);

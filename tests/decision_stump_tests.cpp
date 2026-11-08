@@ -78,14 +78,14 @@ Split naive_best_split(const ds::Matrix& features,
 {
     Split best{0, 0.0, -1.0};
     bool found = false;
-    for (std::size_t j = 0; j < features.get_cols(); ++j)
+    for (std::size_t j = 0; j < features.cols(); ++j)
     {
-        for (std::size_t candidate = 0; candidate < features.get_rows(); ++candidate)
+        for (std::size_t candidate = 0; candidate < features.rows(); ++candidate)
         {
             const double threshold = features[candidate][j];
             std::vector<std::size_t> left;
             std::vector<std::size_t> right;
-            for (std::size_t i = 0; i < features.get_rows(); ++i)
+            for (std::size_t i = 0; i < features.rows(); ++i)
             {
                 if (features[i][j] <= threshold)
                     left.push_back(i);
@@ -141,7 +141,7 @@ double split_score(const ds::Matrix& features,
 {
     std::vector<std::size_t> left;
     std::vector<std::size_t> right;
-    for (std::size_t i = 0; i < features.get_rows(); ++i)
+    for (std::size_t i = 0; i < features.rows(); ++i)
         (features[i][feature] <= threshold ? left : right).push_back(i);
     if (left.empty() || right.empty())
         return -1.0;
@@ -256,16 +256,16 @@ void test_errors_and_boundaries()
 {
     const ds::Matrix train = make_matrix(4, 1, {0.0, 1.0, 2.0, 3.0});
     const std::vector<double> target{0.0, 0.0, 1.0, 1.0};
-    check_throws<exc::invalid_min_samples_leaf>(
+    check_throws<exc::split_error>(
         [&] { model::DecisionStump stump(model::SplitCriterion::Gini, 0); },
         "zero min_samples_leaf must be rejected");
-    check_throws<exc::invalid_train_sample>(
+    check_throws<exc::split_error>(
         [&] {
             model::DecisionStump stump(model::SplitCriterion::Gini, 1);
             stump.fit(make_matrix(4, 1, {1.0, 1.0, 1.0, 1.0}), target);
         },
         "constant features must be rejected");
-    check_throws<exc::invalid_min_samples_leaf>(
+    check_throws<exc::split_error>(
         [&] {
             model::DecisionStump stump(model::SplitCriterion::Gini, 3);
             stump.fit(train, target);
@@ -352,7 +352,7 @@ void test_training_time_on_dataset()
     const double fast_average_ms = fast_total_ms / repetitions;
     const double naive_average_ms = naive_total_ms / repetitions;
     std::cout << "Decision stump timing on source dataset ("
-              << features.get_rows() << " rows, " << features.get_cols() << " features):\n"
+              << features.rows() << " rows, " << features.cols() << " features):\n"
               << "  fast:  " << fast_average_ms << " ms\n"
               << "  naive: " << naive_average_ms << " ms\n"
               << "  speedup: " << naive_average_ms / fast_average_ms << "x\n";

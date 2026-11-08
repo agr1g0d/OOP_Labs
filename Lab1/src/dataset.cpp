@@ -419,7 +419,7 @@ void Dataset::save_binary_matrix(const std::string& path)
     std::ofstream out(path, std::ios::out | std::ios::binary | std::ios::trunc);
     if (!out) throw std::runtime_error("Output file not found.");
 
-    std::size_t rows = m.get_rows(), cols = m.get_cols();
+    std::size_t rows = m.rows(), cols = m.cols();
     out.write(reinterpret_cast<const char*>(&rows), sizeof(std::size_t));               //rows
     out.write(reinterpret_cast<const char*>(&cols), sizeof(std::size_t));               //cols
     for(auto& name : m.get_features())

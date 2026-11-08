@@ -32,8 +32,8 @@ public:
 
     void load(const std::string& path);
 
-    inline std::size_t get_rows() const { return n_rows; };
-    inline std::size_t get_cols() const { return n_cols; };
+    inline std::size_t rows() const { return n_rows; };
+    inline std::size_t cols() const { return n_cols; };
     inline std::span<const double> get_data() const { return data; };
     inline std::span<const std::string> get_features() const { return features; };
     

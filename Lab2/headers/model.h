@@ -20,6 +20,14 @@ public:
     ) const = 0;
 };
 
+class IRegressor : public IModel {};
+
+class IClassifier : public IModel
+{
+    virtual ds::Matrix predict_proba(const ds::Matrix& X) const = 0;
+    virtual std::span<const double> classes() const = 0;
+};
+
 enum class SplitCriterion { Variance, Gini };
 
 struct Agregates
@@ -57,17 +65,34 @@ struct AgregatesGini : public Agregates
     virtual void move(std::size_t i) override;
 };
 
+struct Split {
+    std::size_t feature;
+    double threshold;
+    double score;
+};
+
+class SplitFinder {
+public:
+    std::optional<Split> find_best(
+        const ds::Matrix& X,
+        std::span<const double> y,
+        std::span<const std::size_t> object_ids,
+        std::span<const std::size_t> feature_ids,
+        SplitCriterion criterion,
+        std::size_t min_samples_leaf
+    ) const noexcept;
+};
+
 class DecisionStump : public IModel
 {
 protected:
-    ds::Matrix train_features;
-    std::vector<double> train_target;
+    ds::Matrix train_X;
+    std::vector<double> train_y;
 
     SplitCriterion criterion;
     std::size_t min_samples_leaf;
 
-    std::size_t best_j;
-    double best_t;
+    Split split;
     double left_prediction;
     double right_prediction;
 public:
@@ -84,11 +109,13 @@ public:
     ) const override;
 
     inline std::size_t split_feature() const
-    { return best_j; }
+    { return split.feature; }
 
     inline double split_threshold() const
-    { return best_t; }
+    { return split.threshold; }
 };
+
+
 
 
 }

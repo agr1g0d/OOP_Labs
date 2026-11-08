@@ -75,8 +75,8 @@ void write_file(const fs::path& path, const std::string& contents)
 
 void check_same_matrix(const ds::Matrix& left, const ds::Matrix& right)
 {
-    check(left.get_rows() == right.get_rows(), "matrix row count changed after reading");
-    check(left.get_cols() == right.get_cols(), "matrix column count changed after reading");
+    check(left.rows() == right.rows(), "matrix row count changed after reading");
+    check(left.cols() == right.cols(), "matrix column count changed after reading");
     check(left.get_features().size() == right.get_features().size(),
           "matrix column names changed after reading");
     for (std::size_t i = 0; i < left.get_features().size(); ++i)
@@ -160,11 +160,11 @@ void test_binary_round_trip(const fs::path& csv_path)
     const ds::Matrix first(binary.get());
     const ds::Matrix second(binary.get());
 
-    check(first.get_rows() == 704, "unexpected number of dataset rows");
-    check(first.get_cols() > 0, "encoded matrix must have columns");
-    check(first.get_features().size() == first.get_cols(),
+    check(first.rows() == 704, "unexpected number of dataset rows");
+    check(first.cols() > 0, "encoded matrix must have columns");
+    check(first.get_features().size() == first.cols(),
           "matrix names do not match column count");
-    check(first.get_data().size() == first.get_rows() * first.get_cols(),
+    check(first.get_data().size() == first.rows() * first.cols(),
           "matrix data does not match its dimensions");
     for (const auto& value : first.get_data())
         check(std::isfinite(value), "matrix contains a non-finite value");
