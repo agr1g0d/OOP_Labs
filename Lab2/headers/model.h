@@ -24,6 +24,7 @@ class IRegressor : public IModel {};
 
 class IClassifier : public IModel
 {
+public:
     virtual ds::Matrix predict_proba(const ds::Matrix& X) const = 0;
     virtual std::span<const double> classes() const = 0;
 };
@@ -114,7 +115,6 @@ public:
     inline double split_threshold() const
     { return split.threshold; }
 };
-
 
 
 

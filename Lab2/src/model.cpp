@@ -97,8 +97,6 @@ std::optional<Split> SplitFinder::find_best(
         case SplitCriterion::Gini: 
             agr = std::make_unique<AgregatesGini>(y);
             break;
-        default: throw
-            std::invalid_argument("unsupported split criterion.");
     }
     Split split = {0, 0.0, -1.0};
 
@@ -107,11 +105,8 @@ std::optional<Split> SplitFinder::find_best(
     for (std::size_t j = 0; j < X.cols(); ++j)
     {
         std::sort(order.begin(), order.end(),
-        [&X, j](std::size_t l, std::size_t r)
-        {
-            return 
-                X(l,j) < X(r,j);
-        });
+        [&X, j] (std::size_t l, std::size_t r)
+        { return X(l,j) < X(r,j); });
         agr->reset();
         for (std::size_t p = 0; p < order.size() - 1; ++p)
         {
