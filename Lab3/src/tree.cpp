@@ -3,6 +3,8 @@
 #include "exc.h"
 #include <numeric>
 #include <map>
+#include <algorithm>
+#include <cmath>
 
 namespace model
 {
@@ -25,7 +27,7 @@ CartTree::CartTree(
 std::unique_ptr<Child> CartTree::try_split(
         std::span<std::size_t> obj_ids,
         std::size_t depth
-    ) noexcept
+    )
 {
     if (depth == 0 || 
     obj_ids.size() < min_sample_split) 
@@ -52,7 +54,7 @@ std::unique_ptr<Child> CartTree::try_split(
     node.left = try_split(left_ids, depth-1);
     node.right = try_split(right_ids, depth-1);
 
-    return std::make_unique<Child>(node);
+    return std::make_unique<Child>(std::move(node));
 }
 
 CartRegressor::CartRegressor(
@@ -89,7 +91,7 @@ Leaf CartClassifier::grow_leaf(std::span<std::size_t> obj_ids)
             if (train_y[i] == _classes[c])
                 probs[c] += 1.0;
     for (double& p : probs)
-        p /= _classes.size();
+        p /= obj_ids.size();
     return probs;
 }
 
@@ -100,8 +102,8 @@ void CartRegressor::fit(
 {
     if (X.rows() == 0)
         throw exc::invalid_train_sample("Train sample is empty.");
-    if (X.rows() == 1)
-        throw exc::invalid_train_sample("Train sample has only one object. Split is impossible.");
+    if (X.cols() == 0)
+        throw exc::invalid_train_sample("Train sample has no features");
     if (X.rows()  != y.size()) 
         throw exc::invalid_target("Target column is greater/less than features.");
     
@@ -130,8 +132,8 @@ void CartClassifier::fit(
     
     if (X.rows() == 0)
         throw exc::invalid_train_sample("Train sample is empty.");
-    if (X.rows() == 1)
-        throw exc::invalid_train_sample("Train sample has only one object. Split is impossible.");
+    if (X.cols() == 0)
+        throw exc::invalid_train_sample("Train sample has no features");
     if (X.rows()  != y.size()) 
         throw exc::invalid_target("Target column is greater/less than features.");
     
@@ -144,6 +146,7 @@ void CartClassifier::fit(
         if (std::find(_classes.begin(), _classes.end(), c) 
                 ==  _classes.end())
             _classes.push_back(c);
+    std::sort(_classes.begin(), _classes.end());
 
     std::vector<std::size_t> obj_ids(train_X.rows()); 
     feat_ids.resize(train_X.cols());
@@ -177,21 +180,6 @@ std::vector<double> CartRegressor::predict(
                 if (row(split.feature) <= split.threshold)
                 {
                     if (std::holds_alternative<Node>(
-                        *node->right
-                    ))
-                    {
-                        node = &std::get<Node>(*node->right);
-                        split = node->split;
-                        continue;
-                    }
-                    y.push_back(
-                        std::get<double>(
-                            std::get<Leaf>(*node->right)
-                        )
-                    ); break;
-                } else
-                {
-                    if (std::holds_alternative<Node>(
                         *node->left
                     ))
                     {
@@ -202,6 +190,21 @@ std::vector<double> CartRegressor::predict(
                     y.push_back(
                         std::get<double>(
                             std::get<Leaf>(*node->left)
+                        )
+                    ); break;
+                } else
+                {
+                    if (std::holds_alternative<Node>(
+                        *node->right
+                    ))
+                    {
+                        node = &std::get<Node>(*node->right);
+                        split = node->split;
+                        continue;
+                    }
+                    y.push_back(
+                        std::get<double>(
+                            std::get<Leaf>(*node->right)
                         )
                     ); break;
                 }
@@ -220,6 +223,8 @@ std::vector<double> CartRegressor::predict(
 
 std::span<const double> CartClassifier::classes() const
 {
+    if (_classes.empty())
+        throw exc::predict_before_fit("Classses() before fit.");
     return _classes;
 }
 
@@ -245,21 +250,6 @@ ds::Matrix CartClassifier::predict_proba(const ds::Matrix& X) const
                 if (row(split.feature) <= split.threshold)
                 {
                     if (std::holds_alternative<Node>(
-                        *node->right
-                    ))
-                    {
-                        node = &std::get<Node>(*node->right);
-                        split = node->split;
-                        continue;
-                    }
-                
-                    probs =  std::get<std::vector<double>>(
-                        std::get<Leaf>(*node->right)
-                    ); break;
-
-                } else
-                {
-                    if (std::holds_alternative<Node>(
                         *node->left
                     ))
                     {
@@ -267,8 +257,23 @@ ds::Matrix CartClassifier::predict_proba(const ds::Matrix& X) const
                         split = node->split;
                         continue;
                     }
-                    probs = std::get<std::vector<double>>(
+                
+                    probs =  std::get<std::vector<double>>(
                         std::get<Leaf>(*node->left)
+                    ); break;
+
+                } else
+                {
+                    if (std::holds_alternative<Node>(
+                        *node->right
+                    ))
+                    {
+                        node = &std::get<Node>(*node->right);
+                        split = node->split;
+                        continue;
+                    }
+                    probs = std::get<std::vector<double>>(
+                        std::get<Leaf>(*node->right)
                     ); break;
                 }
             }
@@ -282,7 +287,7 @@ ds::Matrix CartClassifier::predict_proba(const ds::Matrix& X) const
     }
 
     return ds::Matrix(
-        train_X.rows(), 
+        X.rows(), 
         _classes.size(),
         std::vector<std::string>(_classes.size(), ""),
         y_probs
@@ -313,21 +318,6 @@ std::vector<double> CartClassifier::predict(
                 if (row(split.feature) <= split.threshold)
                 {
                     if (std::holds_alternative<Node>(
-                        *node->right
-                    ))
-                    {
-                        node = &std::get<Node>(*node->right);
-                        split = node->split;
-                        continue;
-                    }
-                
-                    probs =  std::get<std::vector<double>>(
-                        std::get<Leaf>(*node->right)
-                    ); break;
-
-                } else
-                {
-                    if (std::holds_alternative<Node>(
                         *node->left
                     ))
                     {
@@ -335,8 +325,23 @@ std::vector<double> CartClassifier::predict(
                         split = node->split;
                         continue;
                     }
-                    probs = std::get<std::vector<double>>(
+                
+                    probs =  std::get<std::vector<double>>(
                         std::get<Leaf>(*node->left)
+                    ); break;
+
+                } else
+                {
+                    if (std::holds_alternative<Node>(
+                        *node->right
+                    ))
+                    {
+                        node = &std::get<Node>(*node->right);
+                        split = node->split;
+                        continue;
+                    }
+                    probs = std::get<std::vector<double>>(
+                        std::get<Leaf>(*node->right)
                     ); break;
                 }
             }

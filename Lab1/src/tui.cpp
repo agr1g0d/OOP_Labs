@@ -12,7 +12,7 @@
 #include <variant>
 #include <cxxopts.hpp>
 #include "dataset.h"
-#include "model.h"
+#include "tree.h"
 
 
 namespace fs
@@ -29,6 +29,7 @@ void print_menu()
               << "2 - Print feature statistics\n"
               << "3 - Preprocess and write dataset\n"
               << "4 - Train decision stump and predict test data\n"
+              << "5 - Train CART tree and predict test data\n"
               << "0 - Exit\n"
               << "Choose an action: ";
 }
@@ -138,6 +139,7 @@ void train_and_predict_stump(const ds::Dataset& dataset)
                 throw std::invalid_argument("target contains missing values.");
             category_codes.emplace(value.value(), category_codes.size());
         }
+
     }
 
     const TargetValues train_target = encode_target(
@@ -193,6 +195,108 @@ void train_and_predict_stump(const ds::Dataset& dataset)
                         predicted = category;
                 std::cout << std::left << std::setw(12) << predicted
                           << test_target.displayed[i] << '\n';
+            }
+            else
+            {
+                std::cout << std::left << std::setw(12) << predictions[i]
+                          << test_target.displayed[i] << '\n';
+            }
+        }
+    }
+}
+
+void train_and_predict_tree(const ds::Dataset& dataset)
+{
+    auto [train, test] = dataset.train_test_split(ds::TRAIN_PART);
+    train.fit();
+    test.fit_another(train);
+
+    std::map<std::string, double> category_codes;
+    const ds::Column& target = dataset.get_target();
+    const bool categorical =
+        std::holds_alternative<ds::CategirialColumn>(target);
+    if (categorical)
+    {
+        for (const auto& value : std::get<ds::CategirialColumn>(target).values)
+        {
+            if (!value.has_value())
+                throw std::invalid_argument("target contains missing values.");
+            category_codes.emplace(value.value(), category_codes.size());
+        }
+    }
+
+    const TargetValues train_target = encode_target(
+        train, category_codes.empty() ? nullptr : &category_codes);
+    const TargetValues test_target = encode_target(
+        test, category_codes.empty() ? nullptr : &category_codes);
+    const ds::Matrix train_features(train.transform(), train_target.encoded.size());
+    const ds::Matrix test_features(test.transform(), test_target.encoded.size());
+
+    constexpr std::size_t max_depth = 3;
+    constexpr std::size_t min_samples_split = 2;
+    model::CartRegressor regressor(max_depth, min_samples_split,
+                                   model::MIN_SAMPLES_LEAF);
+    model::CartClassifier classifier(max_depth, min_samples_split,
+                                     model::MIN_SAMPLES_LEAF);
+
+    std::vector<double> predictions;
+    ds::Matrix probabilities;
+    if (categorical)
+    {
+        classifier.fit(train_features, train_target.encoded);
+        predictions = classifier.predict(test_features);
+        probabilities = classifier.predict_proba(test_features);
+    }
+    else
+    {
+        regressor.fit(train_features, train_target.encoded);
+        predictions = regressor.predict(test_features);
+    }
+
+    std::cout << "\nCART tree (max depth " << max_depth
+              << ", min samples leaf " << model::MIN_SAMPLES_LEAF << "):\n";
+    std::mt19937 generator(std::random_device{}());
+    while (true)
+    {
+        std::cout << "\n1 - Print five random predictions\n"
+                  << "0 - Return to main menu\n"
+                  << "Choose an action: ";
+        char action;
+        if (!(std::cin >> action) || action == '0')
+            return;
+        if (action != '1')
+        {
+            std::cout << "Unknown command. Choose an item from the menu.\n";
+            continue;
+        }
+
+        const std::size_t sample_size = std::min<std::size_t>(5, predictions.size());
+        std::vector<std::size_t> sample_indices(predictions.size());
+        std::iota(sample_indices.begin(), sample_indices.end(), 0);
+        std::shuffle(sample_indices.begin(), sample_indices.end(), generator);
+        std::cout << "\nPredictions for " << sample_size
+                  << " random test objects:\n"
+                  << std::left << std::setw(12) << "Prediction"
+                  << "Actual\n";
+        for (std::size_t sample = 0; sample < sample_size; ++sample)
+        {
+            const std::size_t i = sample_indices[sample];
+            if (categorical)
+            {
+                const auto predicted_code = static_cast<std::size_t>(predictions[i]);
+                std::string predicted = std::to_string(predictions[i]);
+                for (const auto& [category, code] : category_codes)
+                    if (static_cast<std::size_t>(code) == predicted_code)
+                        predicted = category;
+                std::cout << std::left << std::setw(12) << predicted
+                          << test_target.displayed[i] << "  [";
+                for (std::size_t c = 0; c < probabilities.cols(); ++c)
+                {
+                    if (c != 0)
+                        std::cout << ", ";
+                    std::cout << probabilities(i, c);
+                }
+                std::cout << "]\n";
             }
             else
             {
@@ -330,6 +434,9 @@ int main(int argc, char* argv[])
                     break;
                 case '4':
                     train_and_predict_stump(dataset);
+                    break;
+                case '5':
+                    train_and_predict_tree(dataset);
                     break;
                 case '0':
                     std::cout << "\nExiting.\n";

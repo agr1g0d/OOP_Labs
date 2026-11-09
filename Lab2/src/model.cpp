@@ -2,31 +2,42 @@
 #include <unordered_map>
 #include <memory>
 #include <numeric>
+#include <algorithm>
+#include <cmath>
 #include "model.h"
 #include "exc.h"
 
 namespace model
 {
 
-Agregates::Agregates(std::span<const double> target) 
-    : target(target)
+Agregates::Agregates(
+    std::span<const double> target,
+    std::span<const std::size_t> ids 
+) : target(target), ids(ids)
 {
-    m = target.size();
+    m = ids.size();
     m_L = 0;
 }
-AgregatesVariance::AgregatesVariance(std::span<const double> target)
-    : Agregates(target)
+AgregatesVariance::AgregatesVariance(
+    std::span<const double> target,
+    std::span<const std::size_t> ids 
+) : Agregates(target, ids)
 {
     S = 0;
-    for (double d : target)
+    for (auto i : ids)
+    {
+        double d = target[i];
         S += d;
+    }
 }
-AgregatesGini::AgregatesGini(std::span<const double> target)
-    : Agregates(target)
+AgregatesGini::AgregatesGini(
+    std::span<const double> target,
+    std::span<const std::size_t> ids 
+) : Agregates(target, ids)
 {
     A = 0.0;
-    for (double d : target)
-        ++nc[d];
+    for (auto i : ids)
+        ++nc[target[i]];
     for (auto [c, n] : nc)
         A += n*n;
 }
@@ -82,27 +93,37 @@ std::optional<Split> SplitFinder::find_best(
         std::span<const std::size_t> feature_ids,
         SplitCriterion criterion,
         std::size_t min_samples_leaf
-    ) const noexcept
+    ) const
 {
     if (min_samples_leaf > y.size() / 2
             || object_ids.size() < 2)
         return std::nullopt;
 
+    double __val = y[object_ids[0]]; // check y
+    for (std::size_t i : object_ids)
+        if (y[i] != __val)
+        {
+            __val = y[i]; break;
+        }
+    if (__val == y[object_ids[0]])
+        return std::nullopt;
+
+
     std::unique_ptr<Agregates> agr;
     switch (criterion)
     {
         case SplitCriterion::Variance:
-            agr = std::make_unique<AgregatesVariance>(y);
+            agr = std::make_unique<AgregatesVariance>(y, object_ids);
             break;
         case SplitCriterion::Gini: 
-            agr = std::make_unique<AgregatesGini>(y);
+            agr = std::make_unique<AgregatesGini>(y, object_ids);
             break;
     }
     Split split = {0, 0.0, -1.0};
 
     std::vector<size_t> order(object_ids.begin(), object_ids.end()); 
 
-    for (std::size_t j = 0; j < X.cols(); ++j)
+    for (std::size_t j : feature_ids)
     {
         std::sort(order.begin(), order.end(),
         [&X, j] (std::size_t l, std::size_t r)
@@ -120,6 +141,8 @@ std::optional<Split> SplitFinder::find_best(
             if ((agr->m - agr->m_L) < min_samples_leaf)
                 break;
             double score = agr->score();
+            if (!std::isfinite(score))
+                throw std::runtime_error("Infinite/NaN score.");
             if (score > split.score)
             {
                 split.score = score;
@@ -128,6 +151,8 @@ std::optional<Split> SplitFinder::find_best(
                     X(order[p],j),
                     X(order[p+1],j)
                 );
+                if (split.threshold == X(order[p+1],j))
+                    split.threshold = X(order[p],j);
             } // if scores are equal we choose the one with the least j
         }
     }

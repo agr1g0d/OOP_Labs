@@ -36,8 +36,12 @@ struct Agregates
     std::size_t m;
     std::size_t m_L;
     std::span<const double> target;
+    std::span<const std::size_t> ids;
 
-    Agregates(std::span<const double> target);
+    Agregates(
+        std::span<const double> target,
+        std::span<const std::size_t> ids    
+    );
     virtual ~Agregates() = default;
     virtual void reset() = 0;
     virtual double score() const = 0;
@@ -48,7 +52,10 @@ struct AgregatesVariance : public Agregates
 {
     double S;
     double S_L;
-    AgregatesVariance(std::span<const double> target);
+    AgregatesVariance(
+        std::span<const double> target,
+        std::span<const std::size_t> ids    
+    );
     virtual void reset() override;
     virtual double score() const override;
     virtual void move(std::size_t i) override;
@@ -60,7 +67,10 @@ struct AgregatesGini : public Agregates
     double A_L;
     std::unordered_map<double, std::size_t> nc;
     std::unordered_map<double, std::size_t> nc_L;
-    AgregatesGini(std::span<const double> target);
+    AgregatesGini(
+        std::span<const double> target,
+        std::span<const std::size_t> ids    
+    );
     virtual void reset() override;
     virtual double score() const override;
     virtual void move(std::size_t i) override;
@@ -81,7 +91,7 @@ public:
         std::span<const std::size_t> feature_ids,
         SplitCriterion criterion,
         std::size_t min_samples_leaf
-    ) const noexcept;
+    ) const;
 };
 
 class DecisionStump : public IModel

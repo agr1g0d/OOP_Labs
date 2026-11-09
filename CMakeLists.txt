@@ -84,3 +84,21 @@ add_test(
     NAME decision_stump_tests
     COMMAND decision_stump_tests
 )
+
+add_executable(cart_tree_tests
+    tests/cart_tree_tests.cpp
+    Lab1/src/matrix.cpp
+    Lab2/src/model.cpp
+    Lab3/src/slice.cpp
+    Lab3/src/tree.cpp
+)
+target_include_directories(cart_tree_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab1/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab2/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab3/headers"
+)
+
+add_test(
+    NAME cart_tree_tests
+    COMMAND cart_tree_tests
+)

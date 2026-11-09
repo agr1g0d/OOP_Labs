@@ -21,11 +21,9 @@ Matrix::Matrix(std::size_t n_rows, std::size_t n_cols,
     : n_rows(n_rows), n_cols(n_cols), features(features), 
         data(data), layout(layout) 
 {
-    if (n_rows*n_cols != data.size())
-        return;
-    if (n_cols != features.size())
-        return;
-    throw std::invalid_argument("Bad matrix constructor call.");
+    if (n_rows*n_cols != data.size() ||
+            n_cols != features.size())
+        throw exc::incompatible_vectors("Bad matrix constructor call.");
 }
 
 

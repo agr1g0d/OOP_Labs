@@ -40,7 +40,7 @@ public:
     std::unique_ptr<Child> try_split(
         std::span<std::size_t> obj_ids,
         std::size_t depth
-    ) noexcept;
+    );
 
     virtual ~CartTree() = default;
 protected:
@@ -49,7 +49,7 @@ protected:
 
 };
 
-class CartRegressor : public CartTree, IRegressor
+class CartRegressor : public CartTree, public IRegressor
 {
 public:
     CartRegressor(
@@ -71,7 +71,7 @@ protected:
     const noexcept override; 
 };
 
-class CartClassifier : public CartTree, IClassifier
+class CartClassifier : public CartTree, public IClassifier
 {
     std::vector<double> _classes;
 public:
