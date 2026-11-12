@@ -12,34 +12,38 @@ namespace model
 
 Agregates::Agregates(
     std::span<const double> target,
-    std::span<const std::size_t> ids 
-) : target(target), ids(ids)
+    std::span<const std::size_t> ids,
+    std::span<const std::size_t> counts
+) : target(target), ids(ids), counts(counts)
 {
-    m = ids.size();
+    m = 0;
+    for (std::size_t n : counts) m += n;
     m_L = 0;
 }
 AgregatesVariance::AgregatesVariance(
     std::span<const double> target,
-    std::span<const std::size_t> ids 
-) : Agregates(target, ids)
+    std::span<const std::size_t> ids,
+    std::span<const std::size_t> counts
+) : Agregates(target, ids, counts)
 {
     S = 0;
     for (auto i : ids)
     {
-        double d = target[i];
+        double d = target[i] * counts[i];
         S += d;
     }
 }
 AgregatesGini::AgregatesGini(
     std::span<const double> target,
-    std::span<const std::size_t> ids 
-) : Agregates(target, ids)
+    std::span<const std::size_t> ids,
+    std::span<const std::size_t> counts  
+) : Agregates(target, ids, counts)
 {
     A = 0.0;
     for (auto i : ids)
-        ++nc[target[i]];
+        nc[target[i]] += counts[i];
     for (auto [c, n] : nc)
-        A += n*n;
+        A += std::pow(n,2);
 }
 void AgregatesVariance::reset()
 {
@@ -55,21 +59,22 @@ void AgregatesGini::reset()
 }
 void AgregatesVariance::move(std::size_t i)
 {
-    S_L += target[i];
-    m_L++;
+    S_L += target[i] * counts[i];
+    m_L += counts[i];
 }
 void AgregatesGini::move(std::size_t i)
 {
     double c = target[i];
-    A_L += 1.0 + 2.0*nc_L[c];
-    nc_L[c]++;
-    m_L++;
+    std::size_t w = counts[i];
+    A_L += std::pow(w, 2) + 2.0 * w * nc_L[c];
+    nc_L[c] += w;
+    m_L += w;
 }
 double AgregatesVariance::score() const
 {
     double S_R = S - S_L;
     std::size_t m_R = m - m_L;
-    return S_L*S_L/m_L + S_R*S_R/m_R;
+    return std::pow(S_L, 2)/m_L + std::pow(S_R, 2)/m_R;
 }
 double AgregatesGini::score() const
 {
@@ -81,7 +86,7 @@ double AgregatesGini::score() const
         const std::size_t n_L =
             left_count == nc_L.end() ? 0 : left_count->second;
         const double difference = static_cast<double>(n) - n_L;
-        A_R += difference * difference;
+        A_R += std::pow(difference, 2);
     }
     return A_L/m_L + A_R/m_R;
 }
@@ -92,12 +97,20 @@ std::optional<Split> SplitFinder::find_best(
         std::span<const std::size_t> object_ids,
         std::span<const std::size_t> feature_ids,
         SplitCriterion criterion,
-        std::size_t min_samples_leaf
+        std::size_t min_samples_leaf,
+        std::span<const std::size_t> counts
     ) const
 {
     if (min_samples_leaf > y.size() / 2
             || object_ids.size() < 2)
         return std::nullopt;
+
+    std::vector<std::size_t> __c(X.rows(),1);
+    if (counts.empty())
+        counts = __c;
+    else if (counts.size() != X.rows())
+        throw exc::invalid_counts("Counts is incompatible with X.");
+    else __c.clear();
 
     double __val = y[object_ids[0]]; // check y
     for (std::size_t i : object_ids)
@@ -108,59 +121,92 @@ std::optional<Split> SplitFinder::find_best(
     if (__val == y[object_ids[0]])
         return std::nullopt;
 
-
-    std::unique_ptr<Agregates> agr;
+    std::shared_ptr<Agregates> agr;
     switch (criterion)
     {
         case SplitCriterion::Variance:
-            agr = std::make_unique<AgregatesVariance>(y, object_ids);
+            agr = std::make_shared<AgregatesVariance>(y, object_ids, counts);
             break;
         case SplitCriterion::Gini: 
-            agr = std::make_unique<AgregatesGini>(y, object_ids);
+            agr = std::make_shared<AgregatesGini>(y, object_ids, counts);
             break;
     }
-    Split split = {0, 0.0, -1.0};
-
+    FeatureSplitResult result = {true, std::nullopt};
     std::vector<size_t> order(object_ids.begin(), object_ids.end()); 
 
     for (std::size_t j : feature_ids)
     {
-        std::sort(order.begin(), order.end(),
-        [&X, j] (std::size_t l, std::size_t r)
-        { return X(l,j) < X(r,j); });
-        agr->reset();
-        for (std::size_t p = 0; p < order.size() - 1; ++p)
+        FeatureSplitResult current = find_for_feature(
+            X, y, order, j, criterion, 
+            min_samples_leaf, counts, agr
+        );
+        if (!current.best.has_value())
+            continue;
+        else if (!result.best.has_value())
         {
-            std::size_t i = order[p];
-            agr->move(i);
-            if (X(order[p],j)
-                    == X(order[p+1],j))
-                continue;
-            if (agr->m_L < min_samples_leaf )
-                continue;
-            if ((agr->m - agr->m_L) < min_samples_leaf)
-                break;
-            double score = agr->score();
-            if (!std::isfinite(score))
-                throw std::runtime_error("Infinite/NaN score.");
-            if (score > split.score)
-            {
-                split.score = score;
-                split.feature = j;
-                split.threshold = std::midpoint(
-                    X(order[p],j),
-                    X(order[p+1],j)
-                );
-                if (split.threshold == X(order[p+1],j))
-                    split.threshold = X(order[p],j);
-            } // if scores are equal we choose the one with the least j
+            result = current;
+            continue;
         }
+        if (current.best.value().score > 
+                result.best.value().score)
+            result = current;
     }
-    if (split.score == -1.0)
-        return std::nullopt; 
-
-    return split;
+    
+    return result.best.value();
 }
+
+FeatureSplitResult SplitFinder::find_for_feature(
+        const ds::Matrix& X,
+        std::span<const double> y,
+        std::span<std::size_t> order,
+        std::size_t feature,
+        SplitCriterion criterion,
+        std::size_t min_samples_leaf,
+        std::span<const std::size_t> counts,
+        std::shared_ptr<Agregates> agr
+    ) const
+{
+    std::sort(order.begin(), order.end(),
+        [&X, feature] (std::size_t l, std::size_t r)
+        { return X(l,feature) < X(r,feature); });
+    agr->reset();
+
+    FeatureSplitResult result = {true, std::nullopt};
+
+    for (std::size_t p = 0; p < order.size() - 1; ++p)
+    {
+        std::size_t i = order[p];
+        agr->move(i);
+        if (X(order[p],feature)
+                == X(order[p+1],feature))
+            continue;
+        result.is_constant = false;
+        if (agr->m_L < min_samples_leaf )
+            continue;
+        if ((agr->m - agr->m_L) < min_samples_leaf)
+            break;
+        double score = agr->score();
+        if (!std::isfinite(score))
+            throw std::runtime_error("Infinite/NaN score.");
+        if(!result.best.has_value())
+            result.best = {feature, 0.0, 0.0};
+        Split& split = result.best.value();
+        if (score > split.score)
+        {
+            split.score = score;
+            split.feature = feature;
+            split.threshold = std::midpoint(
+                X(order[p],feature),
+                X(order[p+1],feature)
+            );
+            if (split.threshold == X(order[p+1],feature))
+                split.threshold =  X(order[p],feature);
+        } // if scores are equal we choose the one with the least j
+    }
+
+    return result;
+}
+
 
 DecisionStump::DecisionStump(SplitCriterion criterion, 
         std::size_t min_samples_leaf)

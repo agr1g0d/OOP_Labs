@@ -23,6 +23,11 @@ struct invalid_train_sample : std::invalid_argument
     using std::invalid_argument::invalid_argument;
 };
 
+struct invalid_counts : std::invalid_argument
+{
+    using std::invalid_argument::invalid_argument;
+};
+
 struct invalid_prediction_sample : std::invalid_argument
 {
     using std::invalid_argument::invalid_argument;

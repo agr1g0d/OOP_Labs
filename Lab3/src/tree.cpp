@@ -11,12 +11,16 @@ namespace model
 
 
 CartTree::CartTree(
-    std::size_t max_depth,
-    std::size_t min_sample_split,
-    std::size_t min_sample_leaf
+        std::size_t max_depth,
+        std::size_t min_sample_split,
+        std::size_t min_sample_leaf,
+        FeatureSearchParams feature_search,
+        std::uint32_t random_state
 ) : max_depth(max_depth),
     min_sample_split(min_sample_split), 
-    min_sample_leaf(min_sample_leaf)
+    min_sample_leaf(min_sample_leaf),
+    feature_search(feature_search),
+    random_state(random_state)
 {
     if (min_sample_split < 2)
         throw exc::split_error("min_samples_split must be equal/greater than 2.");
@@ -60,15 +64,21 @@ std::unique_ptr<Child> CartTree::try_split(
 CartRegressor::CartRegressor(
         std::size_t max_depth,
         std::size_t min_sample_split,
-        std::size_t min_sample_leaf
-) : CartTree(max_depth,min_sample_split,min_sample_leaf)
+        std::size_t min_sample_leaf,
+        FeatureSearchParams feature_search,
+        std::uint32_t random_state
+) : CartTree(max_depth,min_sample_split,min_sample_leaf,
+        feature_search, random_state)
 { criterion = SplitCriterion::Variance; }
 
 CartClassifier::CartClassifier(
         std::size_t max_depth,
         std::size_t min_sample_split,
-        std::size_t min_sample_leaf
-) : CartTree(max_depth,min_sample_split,min_sample_leaf)
+        std::size_t min_sample_leaf,
+        FeatureSearchParams feature_search,
+        std::uint32_t random_state
+) : CartTree(max_depth,min_sample_split,min_sample_leaf,
+        feature_search, random_state)
 { criterion = SplitCriterion::Gini; }
 
 Leaf CartRegressor::grow_leaf(std::span<std::size_t> obj_ids)
@@ -100,6 +110,8 @@ void CartRegressor::fit(
     std::span<const double> y
 )
 {
+    train_y.clear();
+
     if (X.rows() == 0)
         throw exc::invalid_train_sample("Train sample is empty.");
     if (X.cols() == 0)
@@ -108,8 +120,6 @@ void CartRegressor::fit(
         throw exc::invalid_target("Target column is greater/less than features.");
     
     train_X = X;
-    if (!train_y.empty())
-        train_y.clear();
     train_y.reserve(y.size());
     for (const auto& t : y)
         train_y.emplace_back(t);
@@ -155,6 +165,28 @@ void CartClassifier::fit(
 
     root = try_split(obj_ids, max_depth);
 }
+
+void CartRegressor::fit_with_counts(
+        const ds::Matrix& X,
+        std::span<const double> y,
+        std::span<const std::size_t> counts
+    )
+{
+    train_y.clear();
+    
+    if (X.rows() == 0)
+        throw exc::invalid_train_sample("Train sample is empty.");
+    if (X.cols() == 0)
+        throw exc::invalid_train_sample("Train sample has no features");
+    if (X.rows()  != y.size()) 
+        throw exc::invalid_target("Target column is greater/less than features.");
+    if (X.rows() != counts.size())
+        throw exc::invalid_train_sample("Counts is incompotable with X.");
+
+    
+    
+}
+
 
 std::vector<double> CartRegressor::predict(
     const ds::Matrix& X

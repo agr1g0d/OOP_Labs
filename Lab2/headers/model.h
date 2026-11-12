@@ -37,10 +37,12 @@ struct Agregates
     std::size_t m_L;
     std::span<const double> target;
     std::span<const std::size_t> ids;
+    std::span<const std::size_t> counts;
 
     Agregates(
         std::span<const double> target,
-        std::span<const std::size_t> ids    
+        std::span<const std::size_t> ids,
+        std::span<const std::size_t> counts
     );
     virtual ~Agregates() = default;
     virtual void reset() = 0;
@@ -54,7 +56,8 @@ struct AgregatesVariance : public Agregates
     double S_L;
     AgregatesVariance(
         std::span<const double> target,
-        std::span<const std::size_t> ids    
+        std::span<const std::size_t> ids,
+        std::span<const std::size_t> counts   
     );
     virtual void reset() override;
     virtual double score() const override;
@@ -69,7 +72,8 @@ struct AgregatesGini : public Agregates
     std::unordered_map<double, std::size_t> nc_L;
     AgregatesGini(
         std::span<const double> target,
-        std::span<const std::size_t> ids    
+        std::span<const std::size_t> ids,
+        std::span<const std::size_t> counts 
     );
     virtual void reset() override;
     virtual double score() const override;
@@ -82,6 +86,12 @@ struct Split {
     double score;
 };
 
+struct FeatureSplitResult
+{
+    bool is_constant;
+    std::optional<Split> best;
+};
+
 class SplitFinder {
 public:
     std::optional<Split> find_best(
@@ -90,8 +100,21 @@ public:
         std::span<const std::size_t> object_ids,
         std::span<const std::size_t> feature_ids,
         SplitCriterion criterion,
-        std::size_t min_samples_leaf
+        std::size_t min_samples_leaf,
+        std::span<const std::size_t> counts = {}
     ) const;
+    
+    FeatureSplitResult find_for_feature(
+        const ds::Matrix& X,
+        std::span<const double> y,
+        std::span<std::size_t> order,
+        std::size_t feature,
+        SplitCriterion criterion,
+        std::size_t min_samples_leaf,
+        std::span<const std::size_t> counts,
+        std::shared_ptr<Agregates> agr
+    ) const;
+
 };
 
 class DecisionStump : public IModel

@@ -15,6 +15,12 @@ struct Node
     std::unique_ptr<Child> right;
 };
 
+enum class FeatureMode { All, Sqrt, Count };
+struct FeatureSearchParams
+{
+    FeatureMode mode = FeatureMode::All;
+    std::size_t count = 1;
+};
 
 class CartTree 
 {
@@ -23,10 +29,12 @@ protected:
     std::vector<double> train_y;
     SplitFinder split_finder;
     SplitCriterion criterion; // defines in child classes
+    FeatureSearchParams feature_search;
 
     std::size_t max_depth;
     std::size_t min_sample_split;
     std::size_t min_sample_leaf;
+    std::uint32_t random_state;
     std::unique_ptr<Child> root;
 
     std::vector<std::size_t> feat_ids;
@@ -34,7 +42,9 @@ public:
     CartTree(
         std::size_t max_depth,
         std::size_t min_sample_split,
-        std::size_t min_sample_leaf
+        std::size_t min_sample_leaf,
+        FeatureSearchParams feature_search = {},
+        std::uint32_t random_state = 0
     );
 
     std::unique_ptr<Child> try_split(
@@ -43,6 +53,12 @@ public:
     );
 
     virtual ~CartTree() = default;
+
+    virtual void fit_with_counts(
+        const ds::Matrix& X,
+        std::span<const double> y,
+        std::span<const std::size_t> counts
+    );
 protected:
     virtual Leaf grow_leaf(std::span<std::size_t> obj_ids)
     const noexcept = 0;
@@ -55,19 +71,28 @@ public:
     CartRegressor(
         std::size_t max_depth,
         std::size_t min_sample_split,
-        std::size_t min_sample_leaf
+        std::size_t min_sample_leaf,
+        FeatureSearchParams feature_search = {},
+        std::uint32_t random_state = 0
     );
 
-    virtual void fit(
+    void fit(
         const ds::Matrix& features,
         std::span<const double> target
     ) override;
 
-    virtual std::vector<double> predict(
+    void fit_with_counts(
+        const ds::Matrix& X,
+        std::span<const double> y,
+        std::span<const std::size_t> counts
+    ) override;
+
+    std::vector<double> predict(
         const ds::Matrix& features
     ) const override;
+
 protected:
-    virtual Leaf grow_leaf(std::span<std::size_t> obj_ids)
+    Leaf grow_leaf(std::span<std::size_t> obj_ids)
     const noexcept override; 
 };
 
@@ -78,25 +103,33 @@ public:
     CartClassifier(
         std::size_t max_depth,
         std::size_t min_sample_split,
-        std::size_t min_sample_leaf
+        std::size_t min_sample_leaf,
+        FeatureSearchParams feature_search = {},
+        std::uint32_t random_state = 0
     );
 
-    virtual void fit(
+    void fit(
         const ds::Matrix& features,
         std::span<const double> target
     ) override;
 
-    virtual std::vector<double> predict(
+    void fit_with_counts(
+        const ds::Matrix& X,
+        std::span<const double> y,
+        std::span<const std::size_t> counts
+    ) override;
+
+    std::vector<double> predict(
         const ds::Matrix& features
     ) const override;
 
-    virtual ds::Matrix predict_proba(const ds::Matrix& X) 
-        const override;
+    ds::Matrix predict_proba(const ds::Matrix& X) 
+    const override;
 
-    virtual std::span<const double> classes()
-        const override;
+    std::span<const double> classes()
+    const override;
 protected:
-    virtual Leaf grow_leaf(std::span<std::size_t> obj_ids)
+    Leaf grow_leaf(std::span<std::size_t> obj_ids)
     const noexcept override; 
 };
 
