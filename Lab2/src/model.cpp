@@ -1,6 +1,5 @@
 #include <queue>
 #include <unordered_map>
-#include <memory>
 #include <numeric>
 #include <algorithm>
 #include <cmath>
@@ -17,7 +16,7 @@ Agregates::Agregates(
 ) : target(target), ids(ids), counts(counts)
 {
     m = 0;
-    for (std::size_t n : counts) m += n;
+    for (std::size_t i : ids) m += counts[i];
     m_L = 0;
 }
 AgregatesVariance::AgregatesVariance(
@@ -109,7 +108,7 @@ std::optional<Split> SplitFinder::find_best(
     if (counts.empty())
         counts = __c;
     else if (counts.size() != X.rows())
-        throw exc::invalid_counts("Counts is incompatible with X.");
+        throw exc::invalid_model_params("Counts is incompatible with X.");
     else __c.clear();
 
     double __val = y[object_ids[0]]; // check y
@@ -137,8 +136,7 @@ std::optional<Split> SplitFinder::find_best(
     for (std::size_t j : feature_ids)
     {
         FeatureSplitResult current = find_for_feature(
-            X, y, order, j, criterion, 
-            min_samples_leaf, counts, agr
+            X, order, j, min_samples_leaf, agr
         );
         if (!current.best.has_value())
             continue;
@@ -152,17 +150,76 @@ std::optional<Split> SplitFinder::find_best(
             result = current;
     }
     
-    return result.best.value();
+    return result.best;
+}
+
+std::optional<Split> SplitFinder::find_until_variable(
+        const ds::Matrix& X,
+        std::span<const double> y,
+        std::span<std::size_t> obj_ids,
+        std::span<std::size_t> feat_ids,
+        std::span<std::size_t> feat_mask,
+        SplitCriterion criterion,
+        std::size_t min_sample_leaf,
+        std::span<const std::size_t> counts,
+        bool strict_stop
+    ) const
+{
+    std::shared_ptr<Agregates> agr;
+    switch (criterion)
+    {
+        case SplitCriterion::Variance:
+            agr = std::make_shared<AgregatesVariance>(y, obj_ids, counts);
+            break;
+        case SplitCriterion::Gini: 
+            agr = std::make_shared<AgregatesGini>(y, obj_ids, counts);
+            break;
+    }
+
+    FeatureSplitResult result = {true, std::nullopt};
+
+    for (std::size_t j : feat_mask)
+    {
+        FeatureSplitResult res_j  = find_for_feature(
+            X, obj_ids, j, min_sample_leaf, agr
+        );
+        if (result.is_constant && !res_j.is_constant)
+                result.is_constant = false;
+        if (!res_j.best.has_value())
+            continue;
+        if (!result.best.has_value())
+            result.best = {j, 0.0, 0.0};
+        Split& best = result.best.value();
+        const Split& split = res_j.best.value();
+        if (split.score > best.score)
+            best = split;
+    }
+    if (strict_stop && result.is_constant)
+    {
+        feat_mask = std::span<std::size_t>(
+            feat_mask.end(), feat_ids.end()
+        );
+        for (std::size_t j : feat_mask)
+        {
+            FeatureSplitResult res_j = 
+                find_for_feature(
+                    X, obj_ids, j, min_sample_leaf, agr
+            );
+            if (!res_j.is_constant)
+            {
+                result = res_j;
+                break;
+            }
+        }
+    }
+    return result.best;
 }
 
 FeatureSplitResult SplitFinder::find_for_feature(
         const ds::Matrix& X,
-        std::span<const double> y,
         std::span<std::size_t> order,
         std::size_t feature,
-        SplitCriterion criterion,
         std::size_t min_samples_leaf,
-        std::span<const std::size_t> counts,
         std::shared_ptr<Agregates> agr
     ) const
 {

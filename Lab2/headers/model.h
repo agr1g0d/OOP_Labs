@@ -1,4 +1,5 @@
 #include "dataset.h"
+#include <memory>
 
 namespace model
 {
@@ -97,21 +98,30 @@ public:
     std::optional<Split> find_best(
         const ds::Matrix& X,
         std::span<const double> y,
-        std::span<const std::size_t> object_ids,
-        std::span<const std::size_t> feature_ids,
+        std::span<const std::size_t> obj_ids,
+        std::span<const std::size_t> feat_ids,
         SplitCriterion criterion,
         std::size_t min_samples_leaf,
         std::span<const std::size_t> counts = {}
     ) const;
     
-    FeatureSplitResult find_for_feature(
+    std::optional<Split> find_until_variable(
         const ds::Matrix& X,
         std::span<const double> y,
-        std::span<std::size_t> order,
-        std::size_t feature,
+        std::span<std::size_t> obj_ids,
+        std::span<std::size_t> feat_ids,
+        std::span<std::size_t> feat_mask,
         SplitCriterion criterion,
         std::size_t min_samples_leaf,
         std::span<const std::size_t> counts,
+        bool strict_stop
+    ) const;
+
+    FeatureSplitResult find_for_feature(
+        const ds::Matrix& X,
+        std::span<std::size_t> order,
+        std::size_t feature,
+        std::size_t min_samples_leaf,
         std::shared_ptr<Agregates> agr
     ) const;
 

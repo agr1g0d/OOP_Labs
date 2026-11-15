@@ -57,6 +57,7 @@ target_include_directories(dataset_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab1/headers"
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab2/headers"
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab3/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab4/headers"
 )
 
 add_test(
@@ -75,6 +76,7 @@ target_include_directories(decision_stump_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab1/headers"
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab2/headers"
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab3/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab4/headers"
 )
 target_compile_definitions(decision_stump_tests PRIVATE
     DATASET_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/Autism-Adult-Data.csv"
@@ -96,9 +98,30 @@ target_include_directories(cart_tree_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab1/headers"
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab2/headers"
     "${CMAKE_CURRENT_SOURCE_DIR}/Lab3/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab4/headers"
 )
 
 add_test(
     NAME cart_tree_tests
     COMMAND cart_tree_tests
+)
+
+add_executable(forest_tests
+    tests/forest_tests.cpp
+    Lab1/src/matrix.cpp
+    Lab2/src/model.cpp
+    Lab3/src/slice.cpp
+    Lab3/src/tree.cpp
+    Lab4/src/forest.cpp
+)
+target_include_directories(forest_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab1/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab2/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab3/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab4/headers"
+)
+
+add_test(
+    NAME forest_tests
+    COMMAND forest_tests
 )

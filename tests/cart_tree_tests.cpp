@@ -61,7 +61,7 @@ void test_regression_tree_and_depth()
         6, 1, {0.0, 1.0, 2.0, 3.0, 4.0, 5.0});
     const std::vector<double> target{0.0, 0.0, 10.0, 10.0, 20.0, 20.0};
 
-    model::CartRegressor tree(2, 2, 1);
+    model::CartRegressor tree(2, 1, 2);
     tree.fit(features, target);
     const auto predictions = tree.predict(features);
     check(predictions.size() == target.size(), "tree returned wrong prediction count");
@@ -69,7 +69,7 @@ void test_regression_tree_and_depth()
         check_close(predictions[i], target[i],
                     "grown regression tree routed an object to the wrong leaf");
 
-    model::CartRegressor stump(0, 2, 1);
+    model::CartRegressor stump(2, 1, 0);
     stump.fit(features, target);
     const auto stump_predictions = stump.predict(features);
     for (const double prediction : stump_predictions)
@@ -83,7 +83,7 @@ void test_classifier_probabilities_and_classes()
         6, 1, {0.0, 1.0, 2.0, 3.0, 4.0, 5.0});
     const std::vector<double> target{10.0, 10.0, 42.0, 42.0, 100.0, 100.0};
 
-    model::CartClassifier tree(2, 2, 1);
+    model::CartClassifier tree(2, 1, 2);
     check_throws<exc::predict_before_fit>(
         [&] { (void)tree.classes(); },
         "classes before fit must be rejected");
@@ -121,14 +121,14 @@ void test_single_object_and_errors()
 {
     const ds::Matrix one_object = make_matrix(1, 1, {3.0});
     const std::vector<double> target{7.0};
-    model::CartRegressor tree(3, 2, 1);
+    model::CartRegressor tree(2, 1, 3);
     tree.fit(one_object, target);
     check_close(tree.predict(one_object).front(), 7.0,
                 "one-object training must produce a valid leaf");
 
     check_throws<exc::invalid_train_sample>(
         [&] {
-            model::CartRegressor invalid(2, 2, 1);
+            model::CartRegressor invalid(2, 1, 2);
             const std::vector<double> invalid_target{1.0, 2.0};
             invalid.fit(make_matrix(2, 0, {}), invalid_target);
         },

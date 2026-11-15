@@ -11,9 +11,9 @@ namespace model
 
 
 CartTree::CartTree(
-        std::size_t max_depth,
         std::size_t min_sample_split,
         std::size_t min_sample_leaf,
+        std::size_t max_depth,
         FeatureSearchParams feature_search,
         std::uint32_t random_state
 ) : max_depth(max_depth),
@@ -26,15 +26,19 @@ CartTree::CartTree(
         throw exc::split_error("min_samples_split must be equal/greater than 2.");
     if (min_sample_leaf == 0)
         throw exc::split_error("min_samples_leaf must be positive value.");
+    if (feature_search.mode == FeatureMode::Count 
+        && feature_search.count < 1)
+        throw exc::invalid_model_params("Count of features must be positive value.");
 }
+
 
 std::unique_ptr<Child> CartTree::try_split(
         std::span<std::size_t> obj_ids,
+        std::span<std::size_t> feat_ids,
         std::size_t depth
     )
 {
-    if (depth == 0 || 
-    obj_ids.size() < min_sample_split) 
+    if (depth == 0 || obj_ids.size() < min_sample_split)
         return std::make_unique<Child>(grow_leaf(obj_ids));
 
     std::optional<Split> split_attempt = split_finder.find_best
@@ -55,34 +59,99 @@ std::unique_ptr<Child> CartTree::try_split(
         else
             right_ids.push_back(i);
 
-    node.left = try_split(left_ids, depth-1);
-    node.right = try_split(right_ids, depth-1);
+    node.left = try_split(left_ids, feat_ids, depth-1);
+    node.right = try_split(right_ids, feat_ids, depth-1);
 
     return std::make_unique<Child>(std::move(node));
 }
 
+std::unique_ptr<Child> CartTree::try_split_for_features(
+        std::span<std::size_t> obj_ids,
+        std::span<std::size_t> feat_ids,
+        std::span<const std::size_t> counts,
+        std::size_t depth,
+        std::mt19937& gen
+    )
+{
+    if (depth == 0 || obj_ids.size() < min_sample_split)
+        return std::make_unique<Child>(grow_leaf(obj_ids, counts));
+    
+    std::shuffle(feat_ids.begin(), feat_ids.end(), gen);
+    std::size_t limit;
+    switch (feature_search.mode)
+    {
+        case FeatureMode::All:
+            limit = feat_ids.size(); break;
+        case FeatureMode::Sqrt:
+            limit = std::max(
+                static_cast<std::size_t>(sqrt(feat_ids.size())),
+                1ul
+            );  break;
+        case FeatureMode::Count:
+            limit = feature_search.count; break;
+        default:
+            throw std::invalid_argument("Unsupported FeatureMode.");
+    }
+    if (limit == 0)
+        return std::make_unique<Child>(grow_leaf(obj_ids, counts));
+    std::span<std::size_t> feat_mask(feat_ids.begin(), limit);
+    
+    std::optional<Split> split_attempt = split_finder
+        .find_until_variable(
+            train_X, train_y, obj_ids, feat_ids, 
+            feat_mask, criterion, min_sample_leaf, 
+            counts, feature_search.mode != FeatureMode::All
+    );
+
+    if (!split_attempt.has_value())
+        return std::make_unique<Child>(grow_leaf(obj_ids, counts));
+
+    
+    Node node;
+    node.split = split_attempt.value();
+
+    std::vector<std::size_t> left_ids, right_ids;
+    for (std::size_t i : obj_ids)
+        if (train_X(i, node.split.feature) <= node.split.threshold)
+            left_ids.push_back(i);
+        else
+            right_ids.push_back(i);
+
+    node.left = try_split_for_features(
+        left_ids, feat_ids, counts, depth-1, gen
+    );
+    node.right = try_split_for_features(
+        right_ids, feat_ids, counts, depth-1, gen
+    );
+
+    return std::make_unique<Child>(std::move(node));
+    
+}
+
 CartRegressor::CartRegressor(
-        std::size_t max_depth,
-        std::size_t min_sample_split,
-        std::size_t min_sample_leaf,
+    std::size_t min_sample_split,
+    std::size_t min_sample_leaf,
+    std::size_t max_depth,
         FeatureSearchParams feature_search,
         std::uint32_t random_state
-) : CartTree(max_depth,min_sample_split,min_sample_leaf,
-        feature_search, random_state)
+) : CartTree(min_sample_split,min_sample_leaf,
+        max_depth, feature_search, random_state)
 { criterion = SplitCriterion::Variance; }
 
+
 CartClassifier::CartClassifier(
-        std::size_t max_depth,
-        std::size_t min_sample_split,
-        std::size_t min_sample_leaf,
+    std::size_t min_sample_split,
+    std::size_t min_sample_leaf,
+    std::size_t max_depth,
         FeatureSearchParams feature_search,
         std::uint32_t random_state
-) : CartTree(max_depth,min_sample_split,min_sample_leaf,
-        feature_search, random_state)
+) : CartTree(min_sample_split,min_sample_leaf,
+        max_depth, feature_search, random_state)
 { criterion = SplitCriterion::Gini; }
 
-Leaf CartRegressor::grow_leaf(std::span<std::size_t> obj_ids)
-    const noexcept
+Leaf CartRegressor::grow_leaf(
+    std::span<const std::size_t> obj_ids
+) const noexcept
 {
     double mean = 0;
     for (std::size_t i : obj_ids)
@@ -90,9 +159,25 @@ Leaf CartRegressor::grow_leaf(std::span<std::size_t> obj_ids)
     mean /= obj_ids.size();
     return mean;
 }
+Leaf CartRegressor::grow_leaf(
+    std::span<const std::size_t> obj_ids,
+    std::span<const std::size_t> counts
+) const noexcept
+{
+    double mean = 0;
+    std::size_t w = 0;
+    for (std::size_t i : obj_ids)
+    {
+        mean += train_y[i] * counts[i];
+        w += counts[i];
+    }
+    mean /= w;
+    return mean;
+}
 
-Leaf CartClassifier::grow_leaf(std::span<std::size_t> obj_ids)
-    const noexcept
+Leaf CartClassifier::grow_leaf(
+    std::span<const std::size_t> obj_ids
+) const noexcept
 {
     std::vector<double> probs(_classes.size(), 0.0);
     
@@ -104,6 +189,26 @@ Leaf CartClassifier::grow_leaf(std::span<std::size_t> obj_ids)
         p /= obj_ids.size();
     return probs;
 }
+Leaf CartClassifier::grow_leaf(
+    std::span<const std::size_t> obj_ids,
+    std::span<const std::size_t> counts
+) const noexcept
+{
+    std::vector<double> probs(_classes.size(), 0.0);
+    std::size_t w = 0;
+    for (std::size_t i : obj_ids)
+    {
+        for (std::size_t c = 0; c < _classes.size(); ++c)
+            if (train_y[i] == _classes[c])
+                probs[c] += counts[i];
+        w += counts[i];
+    }
+    for (double& p : probs)
+        p /= w;
+    return probs;
+}
+
+
 
 void CartRegressor::fit(
     const ds::Matrix& X,
@@ -125,11 +230,11 @@ void CartRegressor::fit(
         train_y.emplace_back(t);
 
     std::vector<std::size_t> obj_ids(train_X.rows()); 
-    feat_ids.resize(train_X.cols());
+    std::vector<std::size_t> feat_ids(train_X.cols());
     std::iota(obj_ids.begin(), obj_ids.end(), 0);
     std::iota(feat_ids.begin(), feat_ids.end(), 0);
 
-    root = try_split(obj_ids, max_depth);
+    root = try_split(obj_ids, feat_ids, max_depth);
 }
 
 void CartClassifier::fit(
@@ -159,11 +264,11 @@ void CartClassifier::fit(
     std::sort(_classes.begin(), _classes.end());
 
     std::vector<std::size_t> obj_ids(train_X.rows()); 
-    feat_ids.resize(train_X.cols());
+    std::vector<std::size_t> feat_ids(train_X.cols());
     std::iota(obj_ids.begin(), obj_ids.end(), 0);
     std::iota(feat_ids.begin(), feat_ids.end(), 0);
 
-    root = try_split(obj_ids, max_depth);
+    root = try_split(obj_ids, feat_ids, max_depth);
 }
 
 void CartRegressor::fit_with_counts(
@@ -178,13 +283,86 @@ void CartRegressor::fit_with_counts(
         throw exc::invalid_train_sample("Train sample is empty.");
     if (X.cols() == 0)
         throw exc::invalid_train_sample("Train sample has no features");
-    if (X.rows()  != y.size()) 
+    if (X.rows() != y.size()) 
         throw exc::invalid_target("Target column is greater/less than features.");
     if (X.rows() != counts.size())
         throw exc::invalid_train_sample("Counts is incompotable with X.");
+    if (feature_search.mode == FeatureMode::Count
+            && X.cols() < feature_search.count)
+        throw exc::invalid_model_params("Features count must be less than X.rows().");
+    bool __has_pos = false;
+    for (std::size_t c : counts)
+        if (c > 0) __has_pos = true;
+    if (!__has_pos)
+        throw exc::invalid_model_params("At least one positive count is needed.");
 
+    train_X = X;
+    train_y.reserve(y.size());
+    for (const auto& t : y)
+        train_y.emplace_back(t);
+
+    std::vector<std::size_t> obj_ids;
+    obj_ids.reserve(X.rows());
+    for (std::size_t i = 0; i < counts.size(); ++i)
+        if (counts[i] > 0)
+            obj_ids.push_back(i);
+    std::mt19937 gen(random_state);
+    std::vector<std::size_t> feat_ids(X.cols());
+    std::iota(feat_ids.begin(), feat_ids.end(), 0);
     
+    root = try_split_for_features(
+        obj_ids, feat_ids, counts, max_depth, gen
+    );
+}
+
+void CartClassifier::fit_with_counts(
+        const ds::Matrix& X,
+        std::span<const double> y,
+        std::span<const std::size_t> counts
+    )
+{
+    train_y.clear();
+    _classes.clear();
     
+    if (X.rows() == 0)
+        throw exc::invalid_train_sample("Train sample is empty.");
+    if (X.cols() == 0)
+        throw exc::invalid_train_sample("Train sample has no features");
+    if (X.rows() != y.size()) 
+        throw exc::invalid_target("Target column is greater/less than features.");
+    if (X.rows() != counts.size())
+        throw exc::invalid_train_sample("Counts is incompotable with X.");
+    if (feature_search.mode == FeatureMode::Count
+            && X.cols() < feature_search.count)
+        throw exc::invalid_model_params("Features count must be less than X.rows().");
+    bool __has_pos = false;
+    for (std::size_t c : counts)
+        if (c > 0) __has_pos = true;
+    if (!__has_pos)
+        throw exc::invalid_model_params("At least one positive count is needed.");
+
+    train_X = X;
+    train_y.reserve(y.size());
+    for (const auto& t : y)
+        train_y.emplace_back(t);
+    for (double c : train_y)
+        if (std::find(_classes.begin(), _classes.end(), c) 
+                ==  _classes.end())
+            _classes.push_back(c);
+    std::sort(_classes.begin(), _classes.end());
+
+    std::vector<std::size_t> obj_ids;
+    obj_ids.reserve(X.rows());
+    for (std::size_t i = 0; i < counts.size(); ++i)
+        if (counts[i] > 0)
+            obj_ids.push_back(i);
+    std::mt19937 gen(random_state);
+    std::vector<std::size_t> feat_ids(X.cols());
+    std::iota(feat_ids.begin(), feat_ids.end(), 0);
+    
+    root = try_split_for_features(
+        obj_ids, feat_ids, counts, max_depth, gen
+    );
 }
 
 

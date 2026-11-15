@@ -23,11 +23,6 @@ struct invalid_train_sample : std::invalid_argument
     using std::invalid_argument::invalid_argument;
 };
 
-struct invalid_counts : std::invalid_argument
-{
-    using std::invalid_argument::invalid_argument;
-};
-
 struct invalid_prediction_sample : std::invalid_argument
 {
     using std::invalid_argument::invalid_argument;
@@ -56,6 +51,11 @@ struct invalid_slice_usage : std::logic_error
 struct out_of_slice : std::out_of_range
 {
     using std::out_of_range::out_of_range;
+};
+
+struct invalid_model_params : std::invalid_argument
+{
+    using std::invalid_argument::invalid_argument;
 };
 
 }
