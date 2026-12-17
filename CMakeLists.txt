@@ -23,7 +23,9 @@ foreach(LAB_DIRECTORY IN LISTS LAB_DIRECTORIES)
         file(GLOB LAB_SOURCES CONFIGURE_DEPENDS
             "${LAB_SOURCE_DIRECTORY}/*.cpp"
         )
-        list(APPEND ALL_LAB_SOURCES ${LAB_SOURCES})
+        if(NOT LAB_DIRECTORY STREQUAL "Lab5")
+            list(APPEND ALL_LAB_SOURCES ${LAB_SOURCES})
+        endif()
     endif()
 
     if(IS_DIRECTORY "${LAB_HEADER_DIRECTORY}")
@@ -44,6 +46,38 @@ if(ALL_LAB_SOURCES)
         ${ALL_HEADER_DIRECTORIES}
     )
 endif()
+
+find_package(Threads REQUIRED)
+
+add_library(lab5_core STATIC
+    Lab5/src/lab5_utils.cpp
+    Lab5/src/lab5_data.cpp
+    Lab5/src/lab5_config.cpp
+    Lab5/src/lab5_metrics.cpp
+    Lab5/src/lab5_model.cpp
+    Lab5/src/lab5_preprocessing.cpp
+    Lab5/src/lab5_search.cpp
+    Lab5/src/lab5_evaluation.cpp
+    Lab5/src/lab5_cli.cpp
+    Lab1/src/matrix.cpp
+    Lab2/src/model.cpp
+    Lab3/src/slice.cpp
+    Lab3/src/tree.cpp
+    Lab4/src/forest.cpp
+)
+target_include_directories(lab5_core PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab5/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab1/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab2/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab3/headers"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Lab4/headers"
+)
+target_link_libraries(lab5_core PUBLIC Threads::Threads)
+
+foreach(APP IN ITEMS prepare_data tune_model evaluate_model)
+    add_executable(${APP} "Lab5/src/${APP}.cpp")
+    target_link_libraries(${APP} PRIVATE lab5_core)
+endforeach()
 
 enable_testing()
 
@@ -125,3 +159,7 @@ add_test(
     NAME forest_tests
     COMMAND forest_tests
 )
+
+add_executable(lab5_tests Lab5/tests/lab5_tests.cpp)
+target_link_libraries(lab5_tests PRIVATE lab5_core)
+add_test(NAME lab5_tests COMMAND lab5_tests)

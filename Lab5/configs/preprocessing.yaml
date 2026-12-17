@@ -1,0 +1,6 @@
+numeric:
+  imputation: median
+  scaling: none
+categorical:
+  imputation: most_frequent
+  encoding: one_hot
